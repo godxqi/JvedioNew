@@ -31,7 +31,6 @@ namespace Jvedio.Core.AIVision
         private int _success;
         private int _failed;
         private int _canceled;
-        private bool _active;
         private bool _running;
         private string _text = "";
 
@@ -43,7 +42,6 @@ namespace Jvedio.Core.AIVision
         public int Success { get => _success; set { _success = value; OnPropertyChanged(); } }
         public int Failed { get => _failed; set { _failed = value; OnPropertyChanged(); } }
         public int Canceled { get => _canceled; set { _canceled = value; OnPropertyChanged(); } }
-        public bool Active { get => _active; set { _active = value; OnPropertyChanged(); } }
         public bool Running { get => _running; set { _running = value; OnPropertyChanged(); } }
         public string Text { get => _text; set { _text = value; OnPropertyChanged(); } }
 
@@ -78,7 +76,6 @@ namespace Jvedio.Core.AIVision
                 Success = 0;
                 Failed = 0;
                 Canceled = 0;
-                Active = true;
                 Running = true;
                 Text = $"正在识别：0 / {total}";
             });
@@ -131,7 +128,6 @@ namespace Jvedio.Core.AIVision
         public void Finish(bool canceled)
         {
             OnUI(() => {
-                Active = false;
                 Running = false;
                 if (canceled)
                     Text = $"已取消：成功 {Success}，失败 {Failed}，取消 {Canceled}，未处理 {Math.Max(0, Total - Done)}";

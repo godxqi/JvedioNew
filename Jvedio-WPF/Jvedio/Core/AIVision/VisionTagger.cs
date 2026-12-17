@@ -1,6 +1,4 @@
 using Jvedio.Entity;
-using Jvedio.Entity.CommonSQL;
-using Jvedio.Mapper;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SuperUtils.Media;
@@ -92,6 +90,10 @@ namespace Jvedio.Core.AIVision
                 }
             } finally {
                 CleanupFrames(video.DataID);
+                // 视觉阶段异常/取消时也要观察站点请求，避免未观察任务异常
+                if (siteTask != null) {
+                    try { await siteTask; } catch { }
+                }
             }
             token.ThrowIfCancellationRequested();
 
@@ -125,7 +127,7 @@ namespace Jvedio.Core.AIVision
             try {
                 var dispatcher = System.Windows.Application.Current?.Dispatcher;
                 if (dispatcher != null)
-                    dispatcher.Invoke(new Action(() => { video.Genre = finalGenre; }));
+                    _ = dispatcher.BeginInvoke(new Action(() => { video.Genre = finalGenre; }));
                 else
                     video.Genre = finalGenre;
             } catch { }
@@ -176,19 +178,26 @@ namespace Jvedio.Core.AIVision
                         CreateNoWindow = true,
                         UseShellExecute = false,
                     };
+                    bool exitedCleanly = false;
                     using (var p = Process.Start(psi)) {
                         if (p != null) {
                             var sw = Stopwatch.StartNew();
                             while (!p.WaitForExit(200)) {
                                 if (token.IsCancellationRequested || sw.ElapsedMilliseconds > 15000) {
                                     try { p.Kill(); } catch { }
+                                    try { p.WaitForExit(2000); } catch { }
                                     break;
                                 }
                             }
+                            if (p.HasExited && p.ExitCode == 0)
+                                exitedCleanly = true;
                         }
                     }
-                    if (File.Exists(outPath) && new FileInfo(outPath).Length > 0)
+                    if (exitedCleanly && File.Exists(outPath) && new FileInfo(outPath).Length > 0) {
                         candidates.Add(outPath);
+                    } else {
+                        try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
+                    }
                 } catch (Exception ex) {
                     Logger.Error($"AI vision capture frame {i} failed: {ex.Message}");
                 }
@@ -288,7 +297,7 @@ namespace Jvedio.Core.AIVision
             try {
                 string repaired = await CallVisionModelAsync(new List<string>(),
                     "You fix malformed JSON. Return ONLY the corrected JSON object, no prose.",
-                    "Fix this into valid JSON with a categories array: " + Truncate(json, 4000), token);
+                    "Fix this into valid JSON with a categories array: " + Truncate(json, 4000), token, true);
                 if (TryParseCategories(repaired, max, out List<string> fixedList))
                     return GenreVocabulary.Filter(fixedList, max);
             } catch (OperationCanceledException) when (token.IsCancellationRequested) {
@@ -320,7 +329,7 @@ namespace Jvedio.Core.AIVision
         }
 
         private async Task<string> CallVisionModelAsync(List<string> frames, string systemPrompt,
-            string userText, CancellationToken token)
+            string userText, CancellationToken token, bool singleAttempt = false)
         {
             var cfg = ConfigManager.AIVisionConfig;
             string url = cfg.BaseUrl.TrimEnd('/') + "/chat/completions";
@@ -340,15 +349,16 @@ namespace Jvedio.Core.AIVision
             messages.Add(new { role = "user", content = userContent });
 
             var models = new List<string> { cfg.Model.Trim() };
-            if (!string.IsNullOrWhiteSpace(cfg.FallbackModel)
+            if (!singleAttempt && !string.IsNullOrWhiteSpace(cfg.FallbackModel)
                 && !string.Equals(cfg.FallbackModel.Trim(), cfg.Model.Trim(), StringComparison.OrdinalIgnoreCase))
                 models.Add(cfg.FallbackModel.Trim());
 
+            int maxAttempts = singleAttempt ? 1 : 3;
             Exception last = null;
             foreach (string model in models) {
                 if (last != null)
                     Logger.Info($"[AIVision] 主模型失败，回退到备用模型 {model}: {last.Message}");
-                for (int attempt = 0; attempt <= 2; attempt++) {
+                for (int attempt = 0; attempt < maxAttempts; attempt++) {
                     try {
                         return await SendVisionRequestAsync(url, model, messages, true, cfg, token);
                     } catch (OperationCanceledException) when (token.IsCancellationRequested) {
@@ -356,7 +366,7 @@ namespace Jvedio.Core.AIVision
                     } catch (Exception ex) {
                         last = ex;
                         Logger.Error($"[AIVision] {model} 第 {attempt + 1} 次请求失败: {ex.Message}");
-                        if (!IsRetryable(ex, token) || attempt >= 2)
+                        if (!IsRetryable(ex, token) || attempt >= maxAttempts - 1)
                             break;
                         await Task.Delay(1000 * (attempt + 1), token);
                     }
@@ -502,8 +512,9 @@ namespace Jvedio.Core.AIVision
                     } else if (t is JObject o) {
                         name = o["name"]?.ToString();
                         JToken c = o["confidence"];
-                        if (c != null)
-                            double.TryParse(c.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out confidence);
+                        if (c != null && double.TryParse(c.ToString(), NumberStyles.Float,
+                                CultureInfo.InvariantCulture, out double parsedConfidence))
+                            confidence = parsedConfidence;
                     }
                     if (string.IsNullOrWhiteSpace(name))
                         continue;

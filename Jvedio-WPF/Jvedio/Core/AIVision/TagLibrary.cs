@@ -18,6 +18,37 @@ namespace Jvedio.Core.AIVision
     public static class TagLibrary
     {
         private static readonly object _dbLock = new object();
+        private static bool _schemaEnsured;
+
+        /// <summary>在全局 DB 锁内执行写库操作，避免与 AI 批次事务交错。</summary>
+        internal static T RunInDbLock<T>(Func<T> func)
+        {
+            lock (_dbLock) {
+                return func();
+            }
+        }
+
+        /// <summary>旧库升级：metadata_ai_genre 缺少 Model/UpdatedAt 时按需补列。</summary>
+        private static void EnsureAiGenreSchema()
+        {
+            if (_schemaEnsured)
+                return;
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var cols = MapperManager.metaDataMapper.Select("PRAGMA table_info(metadata_ai_genre)");
+            if (cols != null) {
+                foreach (var row in cols) {
+                    if (row.ContainsKey("name") && row["name"] != null)
+                        names.Add(row["name"].ToString());
+                }
+            }
+            if (!names.Contains("Model"))
+                MapperManager.metaDataMapper.ExecuteNonQuery(
+                    "ALTER TABLE metadata_ai_genre ADD COLUMN Model VARCHAR(100);");
+            if (!names.Contains("UpdatedAt"))
+                MapperManager.metaDataMapper.ExecuteNonQuery(
+                    "ALTER TABLE metadata_ai_genre ADD COLUMN UpdatedAt VARCHAR(30);");
+            _schemaEnsured = true;
+        }
 
         /// <summary>
         /// 批量导入：把一批原始标签归一化后，在事务中用多值 INSERT 写入（未命中的才插），
@@ -39,6 +70,7 @@ namespace Jvedio.Core.AIVision
                 }
 
                 var toInsert = new List<string>();
+                var toInsertSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string raw in rawTags) {
                     if (string.IsNullOrWhiteSpace(raw))
                         continue;
@@ -47,7 +79,7 @@ namespace Jvedio.Core.AIVision
                         continue;
                     if (byCanonical.TryGetValue(canonical, out TagStamp hit)) {
                         result[canonical] = hit.TagID;
-                    } else if (!toInsert.Contains(canonical)) {
+                    } else if (toInsertSet.Add(canonical)) {
                         toInsert.Add(canonical);
                     }
                 }
@@ -112,31 +144,33 @@ namespace Jvedio.Core.AIVision
         {
             if (categories == null)
                 return new List<string>();
-            var existingNames = GetExistingNames();
-            var names = MapToExistingNames(CanonicalizeList(categories), existingNames);
-            if (names.Count == 0)
+            lock (_dbLock) {
+                var existingNames = GetExistingNames();
+                var names = MapToExistingNames(CanonicalizeList(categories), existingNames);
+                if (names.Count == 0)
+                    return names;
+
+                var existing = new List<string>();
+                try {
+                    string cur = MapperManager.metaDataMapper
+                        .SelectOne(new SuperUtils.Framework.ORM.Wrapper.SelectWrapper<MetaData>().Eq("DataID", dataID))
+                        ?.Genre;
+                    if (!string.IsNullOrEmpty(cur))
+                        existing = MapToExistingNames(
+                            CanonicalizeList(cur.Split(SuperUtils.Values.ConstValues.Separator)), existingNames);
+                } catch { }
+
+                foreach (string n in names)
+                    if (!existing.Any(e => string.Equals(e, n, StringComparison.OrdinalIgnoreCase)))
+                        existing.Add(n);
+
+                string genre = string.Join(SuperUtils.Values.ConstValues.Separator.ToString(), existing);
+                int updated = MapperManager.metaDataMapper.ExecuteNonQuery(
+                    $"update metadata set Genre='{genre.Replace("'", "''")}' where DataID={dataID}");
+                if (updated <= 0)
+                    throw new InvalidOperationException($"写入视频类别失败: {dataID}");
                 return names;
-
-            var existing = new List<string>();
-            try {
-                string cur = MapperManager.metaDataMapper
-                    .SelectOne(new SuperUtils.Framework.ORM.Wrapper.SelectWrapper<MetaData>().Eq("DataID", dataID))
-                    ?.Genre;
-                if (!string.IsNullOrEmpty(cur))
-                    existing = MapToExistingNames(
-                        CanonicalizeList(cur.Split(SuperUtils.Values.ConstValues.Separator)), existingNames);
-            } catch { }
-
-            foreach (string n in names)
-                if (!existing.Any(e => string.Equals(e, n, StringComparison.OrdinalIgnoreCase)))
-                    existing.Add(n);
-
-            string genre = string.Join(SuperUtils.Values.ConstValues.Separator.ToString(), existing);
-            int updated = MapperManager.metaDataMapper.ExecuteNonQuery(
-                $"update metadata set Genre='{genre.Replace("'", "''")}' where DataID={dataID}");
-            if (updated <= 0)
-                throw new InvalidOperationException($"写入视频类别失败: {dataID}");
-            return names;
+            }
         }
 
         private static readonly object _existingNamesLock = new object();
@@ -232,6 +266,7 @@ namespace Jvedio.Core.AIVision
             string model, out string finalGenre)
         {
             lock (_dbLock) {
+                EnsureAiGenreSchema();
                 var existingNames = GetExistingNames();
                 var site = MapToExistingNames(CanonicalizeList(siteCategories), existingNames);
                 var vision = MapToExistingNames(CanonicalizeList(visionCategories), existingNames);
@@ -316,6 +351,13 @@ namespace Jvedio.Core.AIVision
         /// 幂等；有迁移内容时先备份当前数据库。
         /// </summary>
         public static int MigrateAiTagsToGenres()
+        {
+            lock (_dbLock) {
+                return MigrateAiTagsToGenresCore();
+            }
+        }
+
+        private static int MigrateAiTagsToGenresCore()
         {
             try {
                 long count = MapperManager.metaDataMapper.SelectCount(

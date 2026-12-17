@@ -149,17 +149,16 @@ namespace Jvedio.Core.AIVision
                 try {
                     string html = await GetHtmlAsync(url, token);
                     Match m = Regex.Match(html, "href=\"(/[A-Za-z0-9]{2,8}-\\d{2,5})\"");
-                    if (!m.Success) {
-                        PutCache(cacheKey, new List<string>());
+                    if (!m.Success)
                         return new List<string>();
-                    }
                     string page = await GetHtmlAsync(BASE + m.Groups[1].Value, token);
                     var result = ParseGenres(page)
                         .Select(TagAlias.Canonicalize)
                         .Where(n => !string.IsNullOrWhiteSpace(n))
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToList();
-                    PutCache(cacheKey, result);
+                    if (result.Count > 0)
+                        PutCache(cacheKey, result);
                     return new List<string>(result);
                 } catch (OperationCanceledException) when (token.IsCancellationRequested) {
                     throw;
@@ -203,50 +202,53 @@ namespace Jvedio.Core.AIVision
             if (string.IsNullOrWhiteSpace(oldDbPath) || !File.Exists(oldDbPath))
                 return 0;
 
-            int migrated = 0;
-            using (var conn = new System.Data.SQLite.SQLiteConnection($"Data Source={oldDbPath};Read Only=True;")) {
-                conn.Open();
-                using (var cmd = conn.CreateCommand()) {
-                    cmd.CommandText =
-                        "select m.DataID, m.Genre, v.VID from metadata m " +
-                        "left join metadata_video v on v.DataID=m.DataID " +
-                        "where m.Genre is not null and m.Genre!=''";
-                    using (var reader = cmd.ExecuteReader()) {
-                        while (reader.Read()) {
-                            long oldId = reader.GetInt64(0);
-                            string genre = reader.GetString(1);
-                            string vid = reader.IsDBNull(2) ? null : reader.GetString(2);
+            // 整段迁移与 AI 批次共用 DB 锁，避免事务交错
+            return TagLibrary.RunInDbLock(() => {
+                int migrated = 0;
+                using (var conn = new System.Data.SQLite.SQLiteConnection($"Data Source={oldDbPath};Read Only=True;")) {
+                    conn.Open();
+                    using (var cmd = conn.CreateCommand()) {
+                        cmd.CommandText =
+                            "select m.DataID, m.Genre, v.VID from metadata m " +
+                            "left join metadata_video v on v.DataID=m.DataID " +
+                            "where m.Genre is not null and m.Genre!=''";
+                        using (var reader = cmd.ExecuteReader()) {
+                            while (reader.Read()) {
+                                long oldId = reader.GetInt64(0);
+                                string genre = reader.GetString(1);
+                                string vid = reader.IsDBNull(2) ? null : reader.GetString(2);
 
-                            // 找新库里对应的视频：先按 VID，再按路径
-                            long? newId = null;
-                            if (!string.IsNullOrEmpty(vid)) {
-                                var byVid = MapperManager.metaDataMapper.Select(
-                                    $"select m.DataID from metadata m join metadata_video v on v.DataID=m.DataID " +
-                                    $"where v.VID='{vid.Replace("'", "''")}' and m.DBId={ConfigManager.Main.CurrentDBId} limit 1");
-                                if (byVid != null && byVid.Count > 0 && byVid[0].ContainsKey("DataID"))
-                                    newId = Convert.ToInt64(byVid[0]["DataID"]);
-                            }
-                            if (newId == null) {
-                                var byPath = MapperManager.metaDataMapper.Select(
-                                    $"select DataID from metadata where DBId={ConfigManager.Main.CurrentDBId} " +
-                                    $"and Path in (select Path from metadata where DataID={oldId}) limit 1");
-                                if (byPath != null && byPath.Count > 0 && byPath[0].ContainsKey("DataID"))
-                                    newId = Convert.ToInt64(byPath[0]["DataID"]);
-                            }
-                            if (newId == null)
-                                continue;
+                                // 找新库里对应的视频：先按 VID，再按路径
+                                long? newId = null;
+                                if (!string.IsNullOrEmpty(vid)) {
+                                    var byVid = MapperManager.metaDataMapper.Select(
+                                        $"select m.DataID from metadata m join metadata_video v on v.DataID=m.DataID " +
+                                        $"where v.VID='{vid.Replace("'", "''")}' and m.DBId={ConfigManager.Main.CurrentDBId} limit 1");
+                                    if (byVid != null && byVid.Count > 0 && byVid[0].ContainsKey("DataID"))
+                                        newId = Convert.ToInt64(byVid[0]["DataID"]);
+                                }
+                                if (newId == null) {
+                                    var byPath = MapperManager.metaDataMapper.Select(
+                                        $"select DataID from metadata where DBId={ConfigManager.Main.CurrentDBId} " +
+                                        $"and Path in (select Path from metadata where DataID={oldId}) limit 1");
+                                    if (byPath != null && byPath.Count > 0 && byPath[0].ContainsKey("DataID"))
+                                        newId = Convert.ToInt64(byPath[0]["DataID"]);
+                                }
+                                if (newId == null)
+                                    continue;
 
-                            var cats = genre.Split(SuperUtils.Values.ConstValues.Separator)
-                                .Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
-                            TagLibrary.EnsureGenres(newId.Value, cats);
-                            migrated++;
+                                var cats = genre.Split(SuperUtils.Values.ConstValues.Separator)
+                                    .Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+                                TagLibrary.EnsureGenres(newId.Value, cats);
+                                migrated++;
+                            }
                         }
                     }
                 }
-            }
-            if (migrated > 0)
-                TagLibrary.InvalidateExistingNamesCache();
-            return migrated;
+                if (migrated > 0)
+                    TagLibrary.InvalidateExistingNamesCache();
+                return migrated;
+            });
         }
 
         /// <summary>

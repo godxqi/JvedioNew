@@ -1,5 +1,6 @@
 using Jvedio.Entity;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -21,10 +22,13 @@ namespace Jvedio.Core.AIVision
         private readonly VisionTagger _tagger = new VisionTagger();
         private readonly object _sync = new object();
         private readonly SemaphoreSlim _runLock = new SemaphoreSlim(1, 1);
+        private readonly List<CancellationTokenSource> _waiting = new List<CancellationTokenSource>();
         private CancellationTokenSource _cts;
         private volatile bool _running;
+        private volatile bool _queued;
 
-        public bool Running => _running;
+        /// <summary>运行中或排队中。</summary>
+        public bool Running => _running || _queued;
 
         /// <summary>任务结束（完成或取消）后触发，参数为本次成功写入类别的视频 DataID。</summary>
         public event Action<List<long>> OnCompleted;
@@ -32,6 +36,9 @@ namespace Jvedio.Core.AIVision
         public void Cancel()
         {
             lock (_sync) {
+                foreach (var waiting in _waiting) {
+                    try { waiting.Cancel(); } catch (ObjectDisposedException) { }
+                }
                 if (_cts == null)
                     return;
                 try {
@@ -51,7 +58,7 @@ namespace Jvedio.Core.AIVision
         }
 
         /// <summary>
-        /// 对一批视频做识别并写入类别。已有任务运行时排队等待。
+        /// 对一批视频做识别并写入类别。已有任务运行时排队等待，排队中的任务也可被取消。
         /// </summary>
         public async Task RunAsync(IEnumerable<Video> videos)
         {
@@ -61,9 +68,35 @@ namespace Jvedio.Core.AIVision
             if (!VisionTagger.IsConfigured)
                 throw new InvalidOperationException("AI 视觉配置不完整：请填写 BaseUrl 和 Model");
 
-            await _runLock.WaitAsync();
             var cts = new CancellationTokenSource();
             lock (_sync) {
+                if (_running) {
+                    _waiting.Add(cts);
+                    _queued = true;
+                } else {
+                    _running = true;
+                    _cts = cts;
+                }
+            }
+
+            try {
+                await _runLock.WaitAsync(cts.Token);
+            } catch (OperationCanceledException) {
+                lock (_sync) {
+                    _waiting.Remove(cts);
+                    _queued = _waiting.Count > 0;
+                    if (ReferenceEquals(_cts, cts)) {
+                        _cts = null;
+                        _running = false;
+                    }
+                }
+                cts.Dispose();
+                Logger.Info("[AIVision] 排队中的识别任务已取消");
+                return;
+            }
+            lock (_sync) {
+                _waiting.Remove(cts);
+                _queued = _waiting.Count > 0;
                 _running = true;
                 _cts = cts;
             }
@@ -74,47 +107,35 @@ namespace Jvedio.Core.AIVision
             try {
                 AITagProgress.Current.Start(list.Count);
                 // ponytail: 固定 2 并发，够用；吞吐不够再做成配置
-                using (var sem = new SemaphoreSlim(2)) {
-                    var tasks = new List<Task>();
-                    foreach (Video video in list) {
-                        if (cts.IsCancellationRequested) {
-                            lock (listLock) canceled = true;
-                            break;
-                        }
-                        Video v = video;
-                        tasks.Add(Task.Run(async () => {
-                            bool acquired = false;
+                var queue = new ConcurrentQueue<Video>(list);
+                int workerCount = Math.Min(2, list.Count);
+                var workers = new List<Task>();
+                for (int w = 0; w < workerCount; w++) {
+                    workers.Add(Task.Run(async () => {
+                        while (!cts.IsCancellationRequested) {
+                            if (!queue.TryDequeue(out Video v))
+                                break;
+                            string title = VideoTitle(v);
                             try {
-                                await sem.WaitAsync(cts.Token);
-                                acquired = true;
-                                if (cts.IsCancellationRequested) {
-                                    lock (listLock) canceled = true;
-                                    return;
-                                }
-                                string title = VideoTitle(v);
-                                try {
-                                    List<string> categories = await _tagger.TagVideoAsync(v, cts.Token);
-                                    lock (listLock) successIds.Add(v.DataID);
-                                    AITagProgress.Current.AddSuccess(title, categories);
-                                    Logger.Info($"[AIVision] {title} => {string.Join(", ", categories)}");
-                                } catch (OperationCanceledException) when (cts.IsCancellationRequested) {
-                                    AITagProgress.Current.AddCanceled(title);
-                                    lock (listLock) canceled = true;
-                                    Logger.Info($"[AIVision] {title} 已取消");
-                                } catch (Exception ex) {
-                                    AITagProgress.Current.AddFailure(title, ex.Message);
-                                    Logger.Error($"[AIVision] {title} 失败: {ex.Message}");
-                                }
+                                List<string> categories = await _tagger.TagVideoAsync(v, cts.Token);
+                                lock (listLock) successIds.Add(v.DataID);
+                                AITagProgress.Current.AddSuccess(title, categories);
+                                Logger.Info($"[AIVision] {title} => {string.Join(", ", categories)}");
                             } catch (OperationCanceledException) when (cts.IsCancellationRequested) {
-                                lock (listLock) canceled = true; // 排队等信号量时被取消
-                            } finally {
-                                if (acquired)
-                                    sem.Release();
+                                AITagProgress.Current.AddCanceled(title);
+                                lock (listLock) canceled = true;
+                                Logger.Info($"[AIVision] {title} 已取消");
+                                break;
+                            } catch (Exception ex) {
+                                AITagProgress.Current.AddFailure(title, ex.Message);
+                                Logger.Error($"[AIVision] {title} 失败: {ex.Message}");
                             }
-                        }));
-                    }
-                    await Task.WhenAll(tasks);
+                        }
+                    }));
                 }
+                await Task.WhenAll(workers);
+                if (cts.IsCancellationRequested)
+                    lock (listLock) canceled = true;
             } finally {
                 lock (_sync) {
                     if (ReferenceEquals(_cts, cts))
@@ -129,13 +150,13 @@ namespace Jvedio.Core.AIVision
                 } catch (Exception ex) {
                     Logger.Error($"[AIVision] 更新完成状态失败: {ex.Message}");
                 }
-                cts.Dispose();
-                _runLock.Release();
                 try {
                     OnCompleted?.Invoke(successIds);
                 } catch (Exception ex) {
                     Logger.Error($"[AIVision] 完成刷新失败: {ex.Message}");
                 }
+                cts.Dispose();
+                _runLock.Release();
             }
         }
     }
