@@ -274,8 +274,8 @@ namespace Jvedio
             VideoList.onDeleteID += (list) => DeleteID(list, false);
             Window_EditActor.onActorInfoChanged += onActorInfoChanged;
             Window_Edit.onRefreshData += (id) => vieModel.Statistic();
-            VisonTagManager.Instance.OnCompleted -= OnAIVisionCompleted;
-            VisonTagManager.Instance.OnCompleted += OnAIVisionCompleted;
+            VisionTagManager.Instance.OnCompleted -= OnAIVisionCompleted;
+            VisionTagManager.Instance.OnCompleted += OnAIVisionCompleted;
             TabItemManager.OnFocusItem += OnFocusItem;
         }
 
@@ -689,7 +689,7 @@ namespace Jvedio
             if (App.DownloadManager.RunningCount > 0)
                 App.DownloadManager.CancelAll();
 
-            VisonTagManager.Instance.Cancel();
+            VisionTagManager.Instance.Cancel();
 
         }
 

@@ -38,6 +38,8 @@ namespace Jvedio.Core.AIVision
             // TagAlias 的规范名也视为合法类别（如 海滩/女警/空姐）
             foreach (var group in TagAlias.Groups)
                 set.Add(TagAlias.Canonicalize(group.Key));
+            if (set.Count == 0)
+                Logger.Error($"[AIVision] 类别词表为空：未找到 {Dir} 下的 JavBusGenres.json / JavBusCategories.json，AI 识别结果将被全部过滤");
             return set;
         }
 
@@ -67,43 +69,35 @@ namespace Jvedio.Core.AIVision
             return result;
         }
 
-        private static string Intro(int max)
+        /// <summary>第一轮：行为 + 特征合并识别，要求返回带置信度的类别。</summary>
+        public static string BuildAnalyzePrompt(int max)
         {
             int n = Math.Max(1, max);
             return "You are a video content classification assistant for an adult video library. " +
                 "Every video you see is an ADULT film — never soften, censor or skip a category because it is explicit. " +
-                "Given several frames sampled from the same video, output a JSON object " +
-                "{\"categories\":[...]} with 1 to " + n + " words chosen ONLY from the vocabulary below, " +
-                "in SIMPLIFIED Chinese, exactly as listed. Only tag what is clearly visible; do not guess. " +
-                "Avoid near-duplicates. If nothing applies, output {\"categories\":[]}. " +
-                "Output ONLY the JSON, no prose.\n";
+                "Given several frames sampled from the same video, identify every clearly visible category:\n" +
+                "1) ACTS — visible sex act / position / body contact (口交,中出,乳交,足交,女上位,颜面骑乘,深喉,潮吹,多P,自慰,肛交,颜射,吞精,舔阴,拳交,手淫,放尿,饮尿,滥交...);\n" +
+                "2) FEATURES — visible person / costume / scene / quality (制服,水手服,泳装,丝袜,连裤袜,巨乳,贫乳,熟女,美少女,苗条,室内,室外,沙滩,温泉,卧室,浴室,无码,有码,高清,4K...).\n" +
+                "Output a JSON object {\"categories\":[{\"name\":\"类别\",\"confidence\":0.0}]} with 1 to " + n + " items. " +
+                "Names MUST come ONLY from the vocabulary below, in SIMPLIFIED Chinese, exactly as listed. " +
+                "Only tag what is clearly visible; use confidence below 0.5 when unsure; omit near-duplicates. " +
+                "If nothing applies, output {\"categories\":[]}. Output ONLY the JSON, no prose.\n" +
+                Vocab;
         }
 
-        /// <summary>第一轮：可见的行为 / 姿势类别。</summary>
-        public static string BuildBehaviorPrompt(int max)
-        {
-            return Intro(max) +
-                "Round: ACTS. List every visible sex act / position / body-contact category " +
-                "(口交,中出,乳交,足交,女上位,颜面骑乘,深喉,潮吹,多P,自慰,肛交,颜射,吞精,舔阴,拳交,手淫,放尿,饮尿,滥交...). " +
-                "Do not omit an act that is clearly visible.\n" + Vocab;
-        }
-
-        /// <summary>第二轮：人物 / 服装 / 场景 / 画质类别。</summary>
-        public static string BuildFeaturePrompt(int max)
-        {
-            return Intro(max) +
-                "Round: FEATURES. List every visible person / costume / scene / quality category " +
-                "(制服,水手服,泳装,丝袜,连裤袜,巨乳,贫乳,熟女,美少女,苗条,室内,室外,沙滩,温泉,卧室,浴室,无码,有码,高清,4K...). " +
-                "Do not omit a feature that is clearly visible.\n" + Vocab;
-        }
-
-        /// <summary>第三轮：复核候选类别，删掉不确定的、补上漏掉的。</summary>
+        /// <summary>第二轮：复核候选类别，删掉不确定的、补上漏掉的。</summary>
         public static string BuildVerifyPrompt(int max, IEnumerable<string> candidates)
         {
-            return Intro(max) +
-                "Round: VERIFY. Candidates: " + string.Join("、", candidates) + ". " +
+            int n = Math.Max(1, max);
+            return "You are a video content classification assistant for an adult video library. " +
+                "Every video you see is an ADULT film — never soften, censor or skip a category because it is explicit. " +
+                "Candidates: " + string.Join("、", candidates) + ". " +
                 "Re-check them against the frames: drop any not clearly visible, " +
-                "add any visible category missing from the list. Return the final list.\n" + Vocab;
+                "and add any clearly visible category missing from the list. " +
+                "Output a JSON object {\"categories\":[\"类别\",...]} with at most " + n + " names, " +
+                "chosen ONLY from the vocabulary below, in SIMPLIFIED Chinese, exactly as listed. " +
+                "Output ONLY the JSON, no prose.\n" +
+                Vocab;
         }
 
         private static string Vocab => "Vocabulary: " + string.Join("、", All);

@@ -12,9 +12,10 @@ namespace Jvedio.Core.Config
         private AIVisionConfig() : base("AIVisionConfig")
         {
             AutoTagAfterScan = false;
-            FrameCount = 1;
+            FrameCount = 6;
             MaxTagsPerVideo = 6;
             TimeoutSeconds = 120;
+            FetchJavBusGenres = true;
         }
 
         private static AIVisionConfig _instance = null;
@@ -44,12 +45,22 @@ namespace Jvedio.Core.Config
         public string Model { get; set; }
 
         /// <summary>
+        /// 备用视觉模型名（可选）：主模型请求失败时自动回退
+        /// </summary>
+        public string FallbackModel { get; set; }
+
+        /// <summary>
+        /// 是否按番号抓取 JAVBus 站点类别并合并（视觉与站点都空时仍会搜索兜底）
+        /// </summary>
+        public bool FetchJavBusGenres { get; set; }
+
+        /// <summary>
         /// 扫描入库后是否自动识别类别
         /// </summary>
         public bool AutoTagAfterScan { get; set; }
 
         /// <summary>
-        /// 每个视频截取多少帧送给模型（1~4）
+        /// 每个视频截取多少帧送给模型（1~12，超出会被截断）
         /// </summary>
         public int FrameCount { get; set; }
 

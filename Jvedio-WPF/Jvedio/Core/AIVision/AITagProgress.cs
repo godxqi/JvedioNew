@@ -24,7 +24,7 @@ namespace Jvedio.Core.AIVision
         private static readonly AITagProgress _current = new AITagProgress();
         public static AITagProgress Current => _current;
 
-        private readonly Dispatcher _dispatcher = Application.Current?.Dispatcher;
+        private readonly object _directLock = new object();
 
         private int _done;
         private int _total;
@@ -49,17 +49,20 @@ namespace Jvedio.Core.AIVision
 
         private void OnUI(Action action)
         {
-            if (_dispatcher == null) {
-                action();
+            // 每次取当前 dispatcher，避免单例在 Application 创建前/后台线程首次访问时永远为 null
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) {
+                lock (_directLock)
+                    action();
                 return;
             }
-            if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
                 return;
-            if (_dispatcher.CheckAccess())
+            if (dispatcher.CheckAccess())
                 action();
             else {
                 try {
-                    _dispatcher.BeginInvoke(action);
+                    dispatcher.BeginInvoke(action);
                 } catch (InvalidOperationException) {
                     // 应用正在关闭
                 }
@@ -128,7 +131,7 @@ namespace Jvedio.Core.AIVision
         public void Finish(bool canceled)
         {
             OnUI(() => {
-                Active = true;
+                Active = false;
                 Running = false;
                 if (canceled)
                     Text = $"已取消：成功 {Success}，失败 {Failed}，取消 {Canceled}，未处理 {Math.Max(0, Total - Done)}";

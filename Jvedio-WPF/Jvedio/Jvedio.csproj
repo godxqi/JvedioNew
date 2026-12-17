@@ -265,8 +265,8 @@
     <Compile Include="Core\Config\Base\IConfig.cs" />
     <Compile Include="Core\Config\Common\DownloadConfig.cs" />
     <Compile Include="Core\Config\Common\AIVisionConfig.cs" />
-    <Compile Include="Core\AIVision\VisonTagger.cs" />
-    <Compile Include="Core\AIVision\VisonTagManager.cs" />
+    <Compile Include="Core\AIVision\VisionTagger.cs" />
+    <Compile Include="Core\AIVision\VisionTagManager.cs" />
     <Compile Include="Core\AIVision\AITagProgress.cs" />
     <Compile Include="Core\AIVision\TagAlias.cs" />
     <Compile Include="Core\AIVision\TagLibrary.cs" />

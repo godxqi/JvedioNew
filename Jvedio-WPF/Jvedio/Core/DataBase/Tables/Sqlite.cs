@@ -11,6 +11,8 @@ namespace Jvedio.Core.DataBase.Tables
                 "ALTER TABLE metadata ADD COLUMN PathExist INT DEFAULT 0;",
                 "ALTER TABLE actor_info ADD COLUMN ImageUrl TEXT;",
                 "ALTER TABLE common_search_history ADD COLUMN TypeMode INT DEFAULT 0;",
+                "ALTER TABLE metadata_ai_genre ADD COLUMN Model VARCHAR(100);",
+                "ALTER TABLE metadata_ai_genre ADD COLUMN UpdatedAt VARCHAR(30);",
                 "INSERT or ignore into common_tagstamp (TagID,Foreground,Background,TagName) " +
                     "VALUES (10000,'255,255,255,255','255,165,0,255','新加入');",
             };
@@ -340,6 +342,8 @@ namespace Jvedio.Core.DataBase.Tables
                         "id INTEGER PRIMARY KEY autoincrement, " +
                         "DataID INTEGER, " +
                         "TagName VARCHAR(200), " +
+                        "Model VARCHAR(100), " +
+                        "UpdatedAt VARCHAR(30), " +
                         "unique(DataID,TagName) " +
                     "); " +
                     "CREATE INDEX metadata_ai_genre_idx_DataID ON metadata_ai_genre (DataID); " +

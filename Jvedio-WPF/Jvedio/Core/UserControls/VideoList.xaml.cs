@@ -1300,7 +1300,7 @@ namespace Jvedio.Core.UserControls
 
         public void AiVisionTag(object sender, RoutedEventArgs e)
         {
-            if (VisonTagManager.Instance.Running) {
+            if (VisionTagManager.Instance.Running) {
                 AITagProgressWindow.ShowOrActivate();
                 return;
             }
@@ -1323,7 +1323,7 @@ namespace Jvedio.Core.UserControls
             AITagProgressWindow.ShowOrActivate();
             _ = Task.Run(async () => {
                 try {
-                    await VisonTagManager.Instance.RunAsync(videos);
+                    await VisionTagManager.Instance.RunAsync(videos);
                 } catch (Exception ex) {
                     Logger.Error($"AI vision category failed: {ex.Message}");
                 }

@@ -659,7 +659,7 @@ namespace Jvedio.Core.Scan
                 Task.Run(async () => {
                     try {
                         Logger.Info("[AutoTag] start RunAsync");
-                        await VisonTagManager.Instance.RunAsync(videos);
+                        await VisionTagManager.Instance.RunAsync(videos);
                         Logger.Info("[AutoTag] RunAsync done");
                     } catch (Exception ex) {
                         Logger.Error($"AI vision auto-tag failed: {ex}");

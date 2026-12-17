@@ -17,9 +17,11 @@ namespace Jvedio.Core.AIVision
     /// </summary>
     public static class TagLibrary
     {
+        private static readonly object _dbLock = new object();
+
         /// <summary>
-        /// 批量导入：把一批原始标签归一化后，用单条多值 INSERT 一次性写库（未命中的才插）。
-        /// 返回 规范名 => TagID。
+        /// 批量导入：把一批原始标签归一化后，在事务中用多值 INSERT 写入（未命中的才插），
+        /// 再按 TagName 回查 TagID。返回 规范名 => TagID。
         /// </summary>
         public static Dictionary<string, long> EnsureTagsBulk(IEnumerable<string> rawTags)
         {
@@ -27,45 +29,77 @@ namespace Jvedio.Core.AIVision
             if (rawTags == null)
                 return result;
 
-            var existing = MapperManager.tagStampMapper.SelectList().ToList();
-            var byCanonical = new Dictionary<string, TagStamp>(StringComparer.OrdinalIgnoreCase);
-            foreach (var t in existing) {
-                if (string.IsNullOrWhiteSpace(t.TagName))
-                    continue;
-                byCanonical[TagAlias.Canonicalize(t.TagName)] = t;
-            }
-
-            var toInsert = new List<string>();
-            foreach (string raw in rawTags) {
-                if (string.IsNullOrWhiteSpace(raw))
-                    continue;
-                string canonical = TagAlias.Canonicalize(raw);
-                if (result.ContainsKey(canonical))
-                    continue;
-                if (byCanonical.TryGetValue(canonical, out TagStamp hit)) {
-                    result[canonical] = hit.TagID;
-                } else {
-                    toInsert.Add(canonical);
+            lock (_dbLock) {
+                var existing = MapperManager.tagStampMapper.SelectList().ToList();
+                var byCanonical = new Dictionary<string, TagStamp>(StringComparer.OrdinalIgnoreCase);
+                foreach (var t in existing) {
+                    if (string.IsNullOrWhiteSpace(t.TagName))
+                        continue;
+                    byCanonical[TagAlias.Canonicalize(t.TagName)] = t;
                 }
-            }
 
-            if (toInsert.Count > 0) {
-                // 单条多值 INSERT，一次事务
-                string values = string.Join(",",
-                    toInsert.Select(n => $"('{n.Replace("'", "''")}')"));
-                int affected = MapperManager.tagStampMapper.ExecuteNonQuery(
-                    $"INSERT INTO common_tagstamp (TagName) VALUES {values}");
-                if (affected < 0)
-                    throw new InvalidOperationException("批量导入标签失败");
-                long lastId = Convert.ToInt64(
-                    MapperManager.tagStampMapper.SelectLastInsertRowId());
-                long startId = lastId - toInsert.Count + 1;
-                for (int i = 0; i < toInsert.Count; i++) {
-                    long id = startId + i;
-                    result[toInsert[i]] = id;
-                    var stamp = new TagStamp { TagID = id, TagName = toInsert[i] };
+                var toInsert = new List<string>();
+                foreach (string raw in rawTags) {
+                    if (string.IsNullOrWhiteSpace(raw))
+                        continue;
+                    string canonical = TagAlias.Canonicalize(raw);
+                    if (result.ContainsKey(canonical))
+                        continue;
+                    if (byCanonical.TryGetValue(canonical, out TagStamp hit)) {
+                        result[canonical] = hit.TagID;
+                    } else if (!toInsert.Contains(canonical)) {
+                        toInsert.Add(canonical);
+                    }
+                }
+
+                if (toInsert.Count == 0)
+                    return result;
+
+                var mapper = MapperManager.tagStampMapper;
+                var inserted = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+                mapper.ExecuteNonQuery("BEGIN TRANSACTION;");
+                try {
+                    // 分块单条多值 INSERT，避免 SQL 过长
+                    for (int i = 0; i < toInsert.Count; i += 500) {
+                        var chunk = toInsert.Skip(i).Take(500).ToList();
+                        string values = string.Join(",",
+                            chunk.Select(n => $"('{n.Replace("'", "''")}')"));
+                        int affected = mapper.ExecuteNonQuery(
+                            $"INSERT INTO common_tagstamp (TagName) VALUES {values}");
+                        if (affected < 0)
+                            throw new InvalidOperationException("批量导入标签失败");
+
+                        string inList = string.Join(",",
+                            chunk.Select(n => $"'{n.Replace("'", "''")}'"));
+                        var rows = mapper.Select(
+                            $"select TagID, TagName from common_tagstamp where TagName in ({inList})");
+                        if (rows != null) {
+                            foreach (var row in rows) {
+                                string name = row.ContainsKey("TagName") ? row["TagName"]?.ToString() : null;
+                                long id = row.ContainsKey("TagID") ? Convert.ToInt64(row["TagID"]) : 0;
+                                if (!string.IsNullOrEmpty(name) && id > 0)
+                                    inserted[TagAlias.Canonicalize(name)] = id;
+                            }
+                        }
+                    }
+                    if (inserted.Count < toInsert.Count)
+                        throw new InvalidOperationException(
+                            $"批量导入标签数量不符: 期望 {toInsert.Count}，实际 {inserted.Count}");
+                    mapper.ExecuteNonQuery("COMMIT;");
+                } catch {
+                    mapper.ExecuteNonQuery("ROLLBACK;");
+                    throw;
+                }
+
+                var stamps = new List<TagStamp>();
+                foreach (string name in toInsert) {
+                    long id = inserted[name];
+                    result[name] = id;
+                    stamps.Add(new TagStamp { TagID = id, TagName = name });
+                }
+                foreach (var stamp in stamps)
                     Jvedio.Entity.CommonSQL.TagStamp.TagStamps?.Add(stamp);
-                }
+                Logger.Info($"[AIVision] 批量导入标签 {toInsert.Count} 个");
             }
             return result;
         }
@@ -107,6 +141,14 @@ namespace Jvedio.Core.AIVision
 
         private static readonly object _existingNamesLock = new object();
         private static Dictionary<string, string> _existingNames;
+
+        /// <summary>丢弃已有标签写法缓存，下次访问重新读取数据库。</summary>
+        public static void InvalidateExistingNamesCache()
+        {
+            lock (_existingNamesLock) {
+                _existingNames = null;
+            }
+        }
 
         /// <summary>规范名 => 库内已有写法（common_tagstamp / 所有视频的 metadata.Genre）。</summary>
         private static Dictionary<string, string> GetExistingNames()
@@ -186,69 +228,87 @@ namespace Jvedio.Core.AIVision
         /// 类别优先复用库内已有写法。返回本次确认的类别（站点 + 视觉）。
         /// </summary>
         public static List<string> SetVisionGenres(long dataID,
-            IEnumerable<string> siteCategories, IEnumerable<string> visionCategories)
+            IEnumerable<string> siteCategories, IEnumerable<string> visionCategories,
+            string model, out string finalGenre)
         {
-            var existingNames = GetExistingNames();
-            var site = MapToExistingNames(CanonicalizeList(siteCategories), existingNames);
-            var vision = MapToExistingNames(CanonicalizeList(visionCategories), existingNames);
-            var visionSet = new HashSet<string>(vision, StringComparer.OrdinalIgnoreCase);
+            lock (_dbLock) {
+                var existingNames = GetExistingNames();
+                var site = MapToExistingNames(CanonicalizeList(siteCategories), existingNames);
+                var vision = MapToExistingNames(CanonicalizeList(visionCategories), existingNames);
+                var visionSet = new HashSet<string>(vision, StringComparer.OrdinalIgnoreCase);
 
-            // 上次的视觉类别
-            var prevRaw = new List<string>();
-            try {
-                var rows = MapperManager.metaDataMapper.Select(
-                    $"select TagName from metadata_ai_genre where DataID={dataID}");
-                if (rows != null) {
-                    foreach (var row in rows) {
-                        string name = row.ContainsKey("TagName") ? row["TagName"]?.ToString() : null;
-                        if (!string.IsNullOrWhiteSpace(name))
-                            prevRaw.Add(name.Trim());
+                // 上次的视觉类别
+                var prevRaw = new List<string>();
+                try {
+                    var rows = MapperManager.metaDataMapper.Select(
+                        $"select TagName from metadata_ai_genre where DataID={dataID}");
+                    if (rows != null) {
+                        foreach (var row in rows) {
+                            string name = row.ContainsKey("TagName") ? row["TagName"]?.ToString() : null;
+                            if (!string.IsNullOrWhiteSpace(name))
+                                prevRaw.Add(name.Trim());
+                        }
                     }
+                } catch (Exception ex) {
+                    Logger.Error($"[AIVision] 读取上次视觉类别失败: {ex.Message}");
                 }
-            } catch (Exception ex) {
-                Logger.Error($"[AIVision] 读取上次视觉类别失败: {ex.Message}");
+                var previousVision = new HashSet<string>(
+                    MapToExistingNames(CanonicalizeList(prevRaw), existingNames),
+                    StringComparer.OrdinalIgnoreCase);
+
+                var existing = new List<string>();
+                try {
+                    string cur = MapperManager.metaDataMapper
+                        .SelectOne(new SuperUtils.Framework.ORM.Wrapper.SelectWrapper<MetaData>().Eq("DataID", dataID))
+                        ?.Genre;
+                    if (!string.IsNullOrEmpty(cur))
+                        existing = MapToExistingNames(
+                            CanonicalizeList(cur.Split(SuperUtils.Values.ConstValues.Separator)), existingNames);
+                } catch { }
+
+                // 1) 移除上次视觉类别中本次不再识别出的（站点类别、手动/迁移的类别保留）
+                existing.RemoveAll(e => previousVision.Contains(e) && !visionSet.Contains(e)
+                    && !site.Any(s => string.Equals(s, e, StringComparison.OrdinalIgnoreCase)));
+                // 2) 追加站点类别 + 本次视觉类别
+                foreach (string n in site.Concat(vision)) {
+                    if (!existing.Any(e => string.Equals(e, n, StringComparison.OrdinalIgnoreCase)))
+                        existing.Add(n);
+                }
+
+                string genre = string.Join(SuperUtils.Values.ConstValues.Separator.ToString(), existing);
+                finalGenre = genre;
+
+                // 3) 写库：update Genre / delete 旧记录 / insert 新记录 放进同一事务
+                var mapper = MapperManager.metaDataMapper;
+                mapper.ExecuteNonQuery("BEGIN TRANSACTION;");
+                try {
+                    int updated = mapper.ExecuteNonQuery(
+                        $"update metadata set Genre='{genre.Replace("'", "''")}' where DataID={dataID}");
+                    if (updated <= 0)
+                        throw new InvalidOperationException($"写入视频类别失败: {dataID}");
+
+                    int deleted = mapper.ExecuteNonQuery(
+                        $"delete from metadata_ai_genre where DataID={dataID}");
+                    if (deleted < 0)
+                        throw new InvalidOperationException($"清理旧视觉类别失败: {dataID}");
+
+                    if (vision.Count > 0) {
+                        string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                        string modelEsc = (model ?? string.Empty).Replace("'", "''");
+                        string values = string.Join(",", vision.Select(n =>
+                            $"({dataID},'{n.Replace("'", "''")}','{modelEsc}','{now}')"));
+                        int affected = mapper.ExecuteNonQuery(
+                            $"insert or ignore into metadata_ai_genre (DataID,TagName,Model,UpdatedAt) values {values}");
+                        if (affected < 0)
+                            throw new InvalidOperationException($"记录视觉类别失败: {dataID}");
+                    }
+                    mapper.ExecuteNonQuery("COMMIT;");
+                } catch {
+                    mapper.ExecuteNonQuery("ROLLBACK;");
+                    throw;
+                }
+                return site.Concat(vision).ToList();
             }
-            var previousVision = new HashSet<string>(
-                MapToExistingNames(CanonicalizeList(prevRaw), existingNames),
-                StringComparer.OrdinalIgnoreCase);
-
-            var existing = new List<string>();
-            try {
-                string cur = MapperManager.metaDataMapper
-                    .SelectOne(new SuperUtils.Framework.ORM.Wrapper.SelectWrapper<MetaData>().Eq("DataID", dataID))
-                    ?.Genre;
-                if (!string.IsNullOrEmpty(cur))
-                    existing = MapToExistingNames(
-                        CanonicalizeList(cur.Split(SuperUtils.Values.ConstValues.Separator)), existingNames);
-            } catch { }
-
-            // 1) 移除上次视觉类别中本次不再识别出的（站点类别、手动/迁移的类别保留）
-            existing.RemoveAll(e => previousVision.Contains(e) && !visionSet.Contains(e)
-                && !site.Any(s => string.Equals(s, e, StringComparison.OrdinalIgnoreCase)));
-            // 2) 追加站点类别 + 本次视觉类别
-            foreach (string n in site.Concat(vision)) {
-                if (!existing.Any(e => string.Equals(e, n, StringComparison.OrdinalIgnoreCase)))
-                    existing.Add(n);
-            }
-
-            string genre = string.Join(SuperUtils.Values.ConstValues.Separator.ToString(), existing);
-            int updated = MapperManager.metaDataMapper.ExecuteNonQuery(
-                $"update metadata set Genre='{genre.Replace("'", "''")}' where DataID={dataID}");
-            if (updated <= 0)
-                throw new InvalidOperationException($"写入视频类别失败: {dataID}");
-
-            // 3) 记录本次视觉类别（覆盖上次记录）
-            MapperManager.metaDataMapper.ExecuteNonQuery(
-                $"delete from metadata_ai_genre where DataID={dataID}");
-            if (vision.Count > 0) {
-                string values = string.Join(",", vision.Select(n => $"({dataID},'{n.Replace("'", "''")}')"));
-                int affected = MapperManager.metaDataMapper.ExecuteNonQuery(
-                    $"insert or ignore into metadata_ai_genre (DataID,TagName) values {values}");
-                if (affected < 0)
-                    throw new InvalidOperationException($"记录视觉类别失败: {dataID}");
-            }
-
-            return site.Concat(vision).ToList();
         }
 
         /// <summary>
@@ -321,6 +381,7 @@ namespace Jvedio.Core.AIVision
                     mapper.ExecuteNonQuery("COMMIT;");
 
                     Logger.Info($"[AIVision] 旧 AI 标签迁移完成: {migrated} 个视频, 清理 {deleted} 条关联");
+                    InvalidateExistingNamesCache();
                     return migrated;
                 } catch (Exception ex) {
                     mapper.ExecuteNonQuery("ROLLBACK;");

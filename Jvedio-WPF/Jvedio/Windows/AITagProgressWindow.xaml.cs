@@ -34,7 +34,7 @@ namespace Jvedio.Windows
 
         private void BtnCancel_Click(object sender, RoutedEventArgs e)
         {
-            VisonTagManager.Instance.Cancel();
+            VisionTagManager.Instance.Cancel();
         }
 
         private void BtnClose_Click(object sender, RoutedEventArgs e)

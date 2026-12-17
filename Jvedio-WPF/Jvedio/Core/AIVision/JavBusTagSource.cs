@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using static Jvedio.App;
 
@@ -20,8 +21,33 @@ namespace Jvedio.Core.AIVision
     public static class JavBusTagSource
     {
         private const string BASE = "https://www.javbus.com";
+        private const int CACHE_MAX = 2000;
         private static readonly CookieContainer CookieContainer = new CookieContainer();
         private static readonly HttpClient _http = CreateHttpClient();
+        private static readonly object _cacheLock = new object();
+        private static readonly Dictionary<string, List<string>> _cache =
+            new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        private static bool TryGetCache(string key, out List<string> value)
+        {
+            lock (_cacheLock) {
+                if (_cache.TryGetValue(key, out List<string> hit)) {
+                    value = new List<string>(hit);
+                    return true;
+                }
+            }
+            value = null;
+            return false;
+        }
+
+        private static void PutCache(string key, List<string> value)
+        {
+            lock (_cacheLock) {
+                if (_cache.Count >= CACHE_MAX)
+                    _cache.Clear(); // ponytail: 满了直接清空，简单够用
+                _cache[key] = new List<string>(value);
+            }
+        }
 
         private static HttpClient CreateHttpClient()
         {
@@ -65,69 +91,106 @@ namespace Jvedio.Core.AIVision
                     return 0;
                 var names = list.Select(x => x.name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
                 var map = TagLibrary.EnsureTagsBulk(names);
+                TagLibrary.InvalidateExistingNamesCache();
                 return map.Count;
             });
         }
 
         /// <summary>
-        /// 按编号抓 JAVBus 视频页的「类别」名，返回规范化类别列表。
+        /// 按编号抓 JAVBus 视频页的「类别」名，返回规范化类别列表（带会话缓存、失败重试一次）。
         /// vid 例：SSIS-001 / SSIS001。找不到返回空列表。
         /// </summary>
-        public static async Task<List<string>> FetchByVidAsync(string vid)
+        public static async Task<List<string>> FetchByVidAsync(string vid, CancellationToken token = default(CancellationToken))
         {
-            var result = new List<string>();
             if (string.IsNullOrWhiteSpace(vid))
-                return result;
+                return new List<string>();
 
             string clean = vid.Replace("-", "").ToUpper();
-            string url = $"{BASE}/{clean}";
-            try {
-                string html = await GetHtmlAsync(url);
+            string cacheKey = "vid:" + clean;
+            if (TryGetCache(cacheKey, out List<string> cached))
+                return cached;
 
-                result = ParseGenres(html)
-                    .Select(TagAlias.Canonicalize)
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-            } catch (Exception ex) {
-                Logger.Error($"JavBus fetch {url} failed: {ex.Message}");
+            string url = $"{BASE}/{clean}";
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    string html = await GetHtmlAsync(url, token);
+                    var result = ParseGenres(html)
+                        .Select(TagAlias.Canonicalize)
+                        .Where(n => !string.IsNullOrWhiteSpace(n))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    PutCache(cacheKey, result);
+                    return new List<string>(result);
+                } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                    throw;
+                } catch (Exception ex) {
+                    Logger.Error($"JavBus fetch {url} failed: {ex.Message}");
+                    if (attempt == 0) {
+                        try { await Task.Delay(300, token); } catch (OperationCanceledException) { throw; }
+                    }
+                }
             }
-            return result;
+            return new List<string>();
         }
 
         /// <summary>
-        /// 按编号/标题在 JAVBus 搜索，取第一个结果的类别（找不到返回空）。
+        /// 按编号/标题在 JAVBus 搜索，取第一个结果的类别（找不到返回空；带会话缓存与重试）。
         /// </summary>
-        public static async Task<List<string>> SearchByKeywordAsync(string keyword)
+        public static async Task<List<string>> SearchByKeywordAsync(string keyword, CancellationToken token = default(CancellationToken))
         {
             if (string.IsNullOrWhiteSpace(keyword))
                 return new List<string>();
-            try {
-                string html = await GetHtmlAsync($"{BASE}/search/{Uri.EscapeDataString(keyword.Trim())}");
-                Match m = Regex.Match(html, "href=\"(/[A-Za-z0-9]{2,8}-\\d{2,5})\"");
-                if (!m.Success)
-                    return new List<string>();
-                string page = await GetHtmlAsync(BASE + m.Groups[1].Value);
-                return ParseGenres(page)
-                    .Select(TagAlias.Canonicalize)
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-            } catch (Exception ex) {
-                Logger.Error($"JavBus search {keyword} failed: {ex.Message}");
-                return new List<string>();
+            string cacheKey = "search:" + keyword.Trim();
+            if (TryGetCache(cacheKey, out List<string> cached))
+                return cached;
+
+            string url = $"{BASE}/search/{Uri.EscapeDataString(keyword.Trim())}";
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    string html = await GetHtmlAsync(url, token);
+                    Match m = Regex.Match(html, "href=\"(/[A-Za-z0-9]{2,8}-\\d{2,5})\"");
+                    if (!m.Success) {
+                        PutCache(cacheKey, new List<string>());
+                        return new List<string>();
+                    }
+                    string page = await GetHtmlAsync(BASE + m.Groups[1].Value, token);
+                    var result = ParseGenres(page)
+                        .Select(TagAlias.Canonicalize)
+                        .Where(n => !string.IsNullOrWhiteSpace(n))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    PutCache(cacheKey, result);
+                    return new List<string>(result);
+                } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                    throw;
+                } catch (Exception ex) {
+                    Logger.Error($"JavBus search {keyword} failed: {ex.Message}");
+                    if (attempt == 0) {
+                        try { await Task.Delay(300, token); } catch (OperationCanceledException) { throw; }
+                    }
+                }
             }
+            return new List<string>();
         }
 
         /// <summary>取页面；遇到年龄验证页则设 cookie 后重试一次。</summary>
-        private static async Task<string> GetHtmlAsync(string url)
+        private static async Task<string> GetHtmlAsync(string url, CancellationToken token)
         {
-            string html = await _http.GetStringAsync(url);
+            string html = await GetOnceAsync(url, token);
             if (html.Contains("Age Verification") || html.Contains("driver-verify")) {
                 CookieContainer.SetCookies(new Uri(BASE), "existmag=mag");
-                html = await _http.GetStringAsync(url);
+                html = await GetOnceAsync(url, token);
             }
             return html;
+        }
+
+        private static async Task<string> GetOnceAsync(string url, CancellationToken token)
+        {
+            using (var resp = await _http.GetAsync(url, token)) {
+                if (!resp.IsSuccessStatusCode)
+                    throw new HttpRequestException($"HTTP {(int)resp.StatusCode} {resp.StatusCode}");
+                return await resp.Content.ReadAsStringAsync();
+            }
         }
 
         /// <summary>
@@ -181,6 +244,8 @@ namespace Jvedio.Core.AIVision
                     }
                 }
             }
+            if (migrated > 0)
+                TagLibrary.InvalidateExistingNamesCache();
             return migrated;
         }
 
