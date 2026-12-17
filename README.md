@@ -36,6 +36,21 @@
 
 ---
 
+## 关于本项目
+
+本仓库是从 [hitchao/Jvedio](https://github.com/hitchao/Jvedio) 原样克隆出来的延续版本，由 [godxqi](https://github.com/godxqi) 继续维护。
+原项目的所有功能、界面与用法完全不变，本仓库只在其基础上追加自己的改动； Issues / 使用文档请参考原仓库，本仓库的改动记录见 [Releases](https://github.com/godxqi/JvedioNew/releases)。
+
+相对原版的改动：
+
+- **AI 视觉类别识别**：FFmpeg 截帧 + 兼容 OpenAI 的多模态接口，自动为视频补全类别标签（行为/特征多轮识别 + 复核，上限 8 个）。
+- **类别词表**：合并 JAVBus 类别与同义词归一化，模型输出只保留词表内的类别，并优先复用库内已有标签写法。
+- **JAVBus 站点类别合并**：按番号抓取站点类别，失败时搜索兜底，可开关。
+- **旧库迁移**：支持导入 JAVBus 种子标签库、迁移 Jvedio 5.4 旧库类别。
+- **稳定性修复**：写库串行化、排队任务可取消、截帧退出码校验、空结果不缓存等。
+
+---
+
 [<img src="https://s1.ax1x.com/2022/10/07/x8KbvT.png" alt="x8KbvT.png" style="zoom:80%;" />](https://imgse.com/i/x8KbvT)
 
 
