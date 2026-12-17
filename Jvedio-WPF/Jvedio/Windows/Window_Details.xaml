@@ -662,10 +662,10 @@
                                                         <Border
                                                             Margin="2,0"
                                                             Padding="4"
-                                                            Background="{Binding BackgroundBrush}"
+                                                            Background="{Binding BackgroundBrush, FallbackValue=#7A8BB0}"
                                                             BorderThickness="0"
                                                             CornerRadius="3">
-                                                            <TextBlock Foreground="{Binding ForegroundBrush}" Text="{Binding TagName}" />
+                                                            <TextBlock Foreground="{Binding ForegroundBrush, FallbackValue=White}" Text="{Binding TagName}" />
                                                         </Border>
 
                                                     </DataTemplate>

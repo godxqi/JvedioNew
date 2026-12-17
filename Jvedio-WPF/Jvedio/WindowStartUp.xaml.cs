@@ -618,6 +618,7 @@ namespace Jvedio
                 }
             }
 
+            Core.AIVision.TagLibrary.MigrateAiTagsToGenres(); // 旧 AI 标签迁移为类别
             TagStamp.Init(); // 初始化标签戳
 
             // 启动主窗口

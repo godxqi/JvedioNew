@@ -181,18 +181,18 @@ public class Crawler : AbstractCrawler
                 HtmlNode linkNode = null;
                 switch (headerText)
                 {
-                    case "發行日期:":
+                    case "发行日期:":
                         node = headerNode.ParentNode; if (node == null) break;
                         content = node.InnerText;
                         result.Add("ReleaseDate", Regex.Match(content, "[0-9]{4}-[0-9]{2}-[0-9]{2}").Value);
                         result.Add("Year", Regex.Match(content, "[0-9]{4}").Value);
                         break;
-                    case "長度:":
+                    case "长度:":
                         node = headerNode.ParentNode; if (node == null) break;
                         content = node.InnerText;
                         result.Add("Duration", Regex.Match(content, "[0-9]+").Value);
                         break;
-                    case "製作商:":
+                    case "制作商:":
                         node = headerNode.ParentNode; if (node == null) break;
                         linkNode = node.SelectSingleNode("a"); if (linkNode == null) break;
                         content = linkNode.InnerText;
@@ -204,7 +204,7 @@ public class Crawler : AbstractCrawler
                         content = linkNode.InnerText;
                         result.Add("Series", content);
                         break;
-                    case "導演:":
+                    case "导演:":
                         node = headerNode.ParentNode; if (node == null) break;
                         linkNode = node.SelectSingleNode("a"); if (linkNode == null) break;
                         content = linkNode.InnerText;

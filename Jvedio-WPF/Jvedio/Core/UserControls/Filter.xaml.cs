@@ -253,6 +253,14 @@ namespace Jvedio.Core.UserControls
             BindEvent();
         }
 
+        /// <summary>类别数据变化后清空缓存；面板可见时立即重载，否则展开时再加载。</summary>
+        public void RefreshGenre()
+        {
+            GenreLoad = LoadState.None;
+            if (genreWrapPanel.IsVisible)
+                LoadGenre();
+        }
+
         private void BindEvent()
         {
             Window_Details.onRemoveTagStamp += onRemoveTagStamp;

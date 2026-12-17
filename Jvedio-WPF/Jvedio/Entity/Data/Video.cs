@@ -453,12 +453,36 @@ namespace Jvedio.Entity
         /// <param name="video"></param>
         public static void SetTagStamps(ref Video video)
         {
-            video.TagStamp = new ObservableCollection<TagStamp>();
-            if (video == null || string.IsNullOrEmpty(video.TagIDs))
+            SetTagStamps(ref video, false);
+        }
+
+        /// <summary>
+        /// 设置标签戳。
+        /// </summary>
+        /// <param name="video"></param>
+        /// <param name="includeAiTags">是否包含 AI 视觉识别标签（仅详情页传 true，列表传 false）。</param>
+        public static void SetTagStamps(ref Video video, bool includeAiTags)
+        {
+            if (video == null)
                 return;
-            List<long> list = video.TagIDs.Split(',').Select(arg => long.Parse(arg)).ToList();
-            if (list != null && list.Count > 0) {
-                foreach (var item in Jvedio.Entity.CommonSQL.TagStamp.TagStamps.Where(arg => list.Contains(arg.TagID)).ToList())
+            if (video.TagStamp == null)
+                video.TagStamp = new ObservableCollection<TagStamp>();
+            else
+                video.TagStamp.Clear();
+            if (string.IsNullOrEmpty(video.TagIDs))
+                return;
+            List<long> list = new List<long>();
+            foreach (string id in video.TagIDs.Split(',')) {
+                if (long.TryParse(id.Trim(), out long value))
+                    list.Add(value);
+            }
+            if (list.Count > 0) {
+                var matched = Jvedio.Entity.CommonSQL.TagStamp.TagStamps?.Where(arg => list.Contains(arg.TagID)).ToList();
+                if (matched == null)
+                    return;
+                if (!includeAiTags)
+                    matched = matched.Where(arg => !arg.IsAiTag).ToList();
+                foreach (var item in matched)
                     video.TagStamp.Add(item);
             }
         }

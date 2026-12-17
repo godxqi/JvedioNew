@@ -227,7 +227,7 @@ namespace Jvedio
             ObservableCollection<TagStamp> tagStamp = video.TagStamp;
             if (tagStamp == null || !tagStamp.Any(arg => arg.TagID == tagID))
                 return;
-            Video.SetTagStamps(ref video);
+            Video.SetTagStamps(ref video, true);
         }
 
         public void RemoveTag(long tagID)

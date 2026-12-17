@@ -1459,6 +1459,36 @@
                         </WrapPanel>
 
 
+                        <Grid Margin="0,15,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource SettingTitleStyle}" Text="AI 视觉类别" />
+                            <StackPanel Grid.Column="1" Margin="5" Orientation="Vertical">
+                                <StackPanel Margin="5" Orientation="Horizontal">
+                                    <TextBlock MinWidth="150" Style="{StaticResource BaseTextBlock}" Text="接口地址" TextAlignment="Left" />
+                                    <TextBox MinWidth="400" Text="{Binding BaseUrl, Source={x:Static config:ConfigManager.AIVisionConfig}, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Margin="5" Orientation="Horizontal">
+                                    <TextBlock MinWidth="150" Style="{StaticResource BaseTextBlock}" Text="API Key" TextAlignment="Left" />
+                                    <TextBox MinWidth="400" Text="{Binding ApiKey, Source={x:Static config:ConfigManager.AIVisionConfig}, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Margin="5" Orientation="Horizontal">
+                                    <TextBlock MinWidth="150" Style="{StaticResource BaseTextBlock}" Text="模型名" TextAlignment="Left" />
+                                    <TextBox MinWidth="400" Text="{Binding Model, Source={x:Static config:ConfigManager.AIVisionConfig}, Mode=TwoWay}" />
+                                </StackPanel>
+                                <WrapPanel Margin="5" Orientation="Horizontal">
+                                    <TextBlock MinWidth="150" Style="{StaticResource BaseTextBlock}" Text="每视频帧数" TextAlignment="Left" />
+                                    <TextBox Width="60" Text="{Binding FrameCount, Source={x:Static config:ConfigManager.AIVisionConfig}, Mode=TwoWay}" />
+                                    <TextBlock MinWidth="150" Margin="20,0,0,0" Style="{StaticResource BaseTextBlock}" Text="最多类别数" TextAlignment="Left" />
+                                    <TextBox Width="60" Text="{Binding MaxTagsPerVideo, Source={x:Static config:ConfigManager.AIVisionConfig}, Mode=TwoWay}" />
+                                </WrapPanel>
+                                <CheckBox Margin="5" Content="扫描入库后自动识别类别" IsChecked="{Binding AutoTagAfterScan, Source={x:Static config:ConfigManager.AIVisionConfig}, Mode=TwoWay}" />
+                                <Button Margin="5" HorizontalAlignment="Left" Click="ImportJavBusGenres_Click" Content="导入 JAVBus 全部类别（种子标签库）" />
+                                <Button Margin="5" HorizontalAlignment="Left" Click="MigrateJvedio54Genres_Click" Content="迁移 Jvedio-5.4 已知类别（按 VID/路径匹配）" />
+                            </StackPanel>
+                        </Grid>
 
                     </StackPanel>
                 </ScrollViewer>

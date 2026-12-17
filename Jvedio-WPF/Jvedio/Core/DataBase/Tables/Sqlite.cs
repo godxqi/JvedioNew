@@ -334,6 +334,16 @@ namespace Jvedio.Core.DataBase.Tables
                     "CREATE INDEX metadata_to_label_idx_DataID ON metadata_to_label (DataID); " +
                     "CREATE INDEX metadata_to_label_idx_LabelName ON metadata_to_label (LabelName); " +
                     "COMMIT;");
+                TABLES.Add("metadata_ai_genre",
+                    "BEGIN; " +
+                    "create table metadata_ai_genre( " +
+                        "id INTEGER PRIMARY KEY autoincrement, " +
+                        "DataID INTEGER, " +
+                        "TagName VARCHAR(200), " +
+                        "unique(DataID,TagName) " +
+                    "); " +
+                    "CREATE INDEX metadata_ai_genre_idx_DataID ON metadata_ai_genre (DataID); " +
+                    "COMMIT;");
                 TABLES.Add("metadata_to_actor",
                     "BEGIN;" +
                     "create table metadata_to_actor( " +

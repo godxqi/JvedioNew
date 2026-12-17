@@ -1,5 +1,7 @@
 ﻿using Google.Protobuf.WellKnownTypes;
+using Jvedio.Core.AIVision;
 using Jvedio.Core.CustomEventArgs;
+using Jvedio.Windows;
 using Jvedio.Core.Enums;
 using Jvedio.Core.FFmpeg;
 using Jvedio.Core.Global;
@@ -147,6 +149,11 @@ namespace Jvedio.Core.UserControls
         public void RefreshData(long dataID)
         {
             vieModel.RefreshData(dataID);
+        }
+
+        public void RefreshGenreFilter()
+        {
+            filter?.RefreshGenre();
         }
 
         public void BindingEvent()
@@ -1289,6 +1296,38 @@ namespace Jvedio.Core.UserControls
             foreach (Video video in Videos) {
                 ScreenShotTask.ScreenShotVideo(video, gif);
             }
+        }
+
+        public void AiVisionTag(object sender, RoutedEventArgs e)
+        {
+            if (VisonTagManager.Instance.Running) {
+                AITagProgressWindow.ShowOrActivate();
+                return;
+            }
+
+            HandleMenuSelected(sender, 1);
+            List<Video> videos = vieModel.SelectedVideo?.ToList() ?? new List<Video>();
+            if (videos.Count == 0)
+                return;
+
+            var cfg = ConfigManager.AIVisionConfig;
+            if (string.IsNullOrWhiteSpace(cfg.BaseUrl) || string.IsNullOrWhiteSpace(cfg.Model)) {
+                MessageNotify.Error("请先在设置中配置 AI 视觉模型（BaseUrl 与 Model）");
+                return;
+            }
+
+            if (videos.Count > 1 &&
+                new MsgBox($"即将识别 {videos.Count} 个视频的类别，是否继续？").ShowDialog() == false)
+                return;
+
+            AITagProgressWindow.ShowOrActivate();
+            _ = Task.Run(async () => {
+                try {
+                    await VisonTagManager.Instance.RunAsync(videos);
+                } catch (Exception ex) {
+                    Logger.Error($"AI vision category failed: {ex.Message}");
+                }
+            });
         }
 
 

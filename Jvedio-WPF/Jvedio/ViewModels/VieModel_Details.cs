@@ -257,6 +257,7 @@ namespace Jvedio.ViewModel
                 return;
             }
 
+            Video.SetTagStamps(ref video, true);
             CurrentVideo = video;
             // 磁力
             List<Magnet> magnets = magnetsMapper.SelectList(new SelectWrapper<Magnet>().Eq("DataID", dataID));

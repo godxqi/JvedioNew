@@ -1,0 +1,81 @@
+<Window x:Class="Jvedio.Windows.AITagProgressWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AI 识别类别" Height="460" Width="560"
+        MinHeight="360" MinWidth="460"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
+        ShowInTaskbar="False">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Text}" FontSize="14" TextWrapping="Wrap"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
+                <TextBlock Text="成功 " Foreground="#2E7D32"/>
+                <TextBlock Text="{Binding Success}" Foreground="#2E7D32" Margin="0,0,10,0"/>
+                <TextBlock Text="失败 " Foreground="#C62828"/>
+                <TextBlock Text="{Binding Failed}" Foreground="#C62828" Margin="0,0,10,0"/>
+                <TextBlock Text="取消 " Foreground="#757575"/>
+                <TextBlock Text="{Binding Canceled}" Foreground="#757575"/>
+            </StackPanel>
+        </Grid>
+
+        <ProgressBar Grid.Row="1" Height="18" Margin="0,10,0,10"
+                     Minimum="0" Maximum="{Binding Total}" Value="{Binding Done}"/>
+
+        <TextBlock Grid.Row="2" Text="识别结果" FontWeight="SemiBold" Margin="0,0,0,4"/>
+
+        <ListBox Grid.Row="3" ItemsSource="{Binding Results}"
+                 BorderBrush="#DDDDDD" BorderThickness="1"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,4">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding StatusText}" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button x:Name="btnCancel" Content="取消" Width="80" Margin="0,0,8,0" Click="BtnCancel_Click">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Running}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+            <Button x:Name="btnClose" Content="关闭" Width="80" Click="BtnClose_Click">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Setter Property="Visibility" Value="Visible"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Running}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </StackPanel>
+    </Grid>
+</Window>

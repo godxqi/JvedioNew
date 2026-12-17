@@ -135,7 +135,7 @@
     </Reference>
     <Reference Include="MediaInfoNET, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>Lib\MediaInfoNET.dll</HintPath>
+      <HintPath>Reference\MediaInfoNET.dll</HintPath>
     </Reference>
     <Reference Include="Microsoft.VisualBasic" />
     <Reference Include="Microsoft.WindowsAPICodePack, Version=1.1.0.0, Culture=neutral, processorArchitecture=MSIL">
@@ -157,9 +157,9 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>Reference\Newtonsoft.Json.dll</HintPath>
     </Reference>
-    <Reference Include="PInvoke, Version=0.0.0.0, Culture=neutral, processorArchitecture=x86">
+    <Reference Include="PInvoke, Version=0.0.0.0, Culture=neutral">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>Lib\PInvoke.dll</HintPath>
+      <HintPath>Reference\PInvoke.dll</HintPath>
     </Reference>
     <Reference Include="PresentationFramework.Aero">
       <Private>True</Private>
@@ -170,7 +170,7 @@
     </Reference>
     <Reference Include="QueryEngine, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>Lib\QueryEngine.dll</HintPath>
+      <HintPath>Reference\QueryEngine.dll</HintPath>
     </Reference>
     <Reference Include="SuperControls.Style">
       <HintPath>.\Reference\SuperControls.Style.dll</HintPath>
@@ -242,7 +242,7 @@
     </Reference>
     <Reference Include="UsnOperation, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>Lib\UsnOperation.dll</HintPath>
+      <HintPath>Reference\UsnOperation.dll</HintPath>
     </Reference>
     <Reference Include="VirtualizingWrapPanel, Version=1.5.7.0, Culture=neutral, processorArchitecture=MSIL">
       <HintPath>..\packages\VirtualizingWrapPanel.1.5.7\lib\net452\VirtualizingWrapPanel.dll</HintPath>
@@ -264,6 +264,20 @@
     <Compile Include="Core\Config\Base\AbstractConfig.cs" />
     <Compile Include="Core\Config\Base\IConfig.cs" />
     <Compile Include="Core\Config\Common\DownloadConfig.cs" />
+    <Compile Include="Core\Config\Common\AIVisionConfig.cs" />
+    <Compile Include="Core\AIVision\VisonTagger.cs" />
+    <Compile Include="Core\AIVision\VisonTagManager.cs" />
+    <Compile Include="Core\AIVision\AITagProgress.cs" />
+    <Compile Include="Core\AIVision\TagAlias.cs" />
+    <Compile Include="Core\AIVision\TagLibrary.cs" />
+    <Compile Include="Core\AIVision\JavBusTagSource.cs" />
+    <Compile Include="Core\AIVision\GenreVocabulary.cs" />
+    <None Include="Core\AIVision\JavBusGenres.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Core\AIVision\JavBusCategories.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <Compile Include="Core\Config\Common\JavaServerConfig.cs" />
     <Compile Include="Core\Config\Common\ThemeConfig.cs" />
     <Compile Include="Core\Config\Data\FilterConfig.cs" />
@@ -590,6 +604,13 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Windows\AITagProgressWindow.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Compile Include="Windows\AITagProgressWindow.xaml.cs">
+      <DependentUpon>AITagProgressWindow.xaml</DependentUpon>
+    </Compile>
     <Page Include="Windows\Window_EditActor.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -875,12 +896,6 @@ mkdir "$(ProjectDir)bin\Release"
 
 XCOPY  "$(ProjectDir)Reference\JvedioLib.dll"  "$(ProjectDir)bin\Release"    /Y /i
 XCOPY  "$(ProjectDir)Resources\Jvedio.ico"  "$(ProjectDir)bin\Release"    /Y /i
-
-XCOPY  "D:\SuperStudio\Newtonsoft.Json\Src\Newtonsoft.Json\bin\Release\net472\Newtonsoft.Json.dll" "$(ProjectDir)Reference"    /Y /i
-
-XCOPY "D:\SuperStudio\SuperUtils\SuperUtils\bin\Debug\SuperUtils.dll" "$(ProjectDir)Reference"    /Y /i
-
-XCOPY "D:\SuperStudio\SuperControls\SuperControls.Style\bin\Debug\SuperControls.Style.dll" "$(ProjectDir)Reference"    /Y /i
 
     </PreBuildEvent>
   </PropertyGroup>

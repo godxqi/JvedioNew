@@ -1,4 +1,5 @@
-﻿using Jvedio.Core.DataBase;
+﻿using Jvedio.Core.AIVision;
+using Jvedio.Core.DataBase;
 using Jvedio.Core.Enums;
 using Jvedio.Entity;
 using Jvedio.Mapper;
@@ -650,6 +651,21 @@ namespace Jvedio.Core.Scan
             }
 
             AddTags(toInsert);
+
+            // AI 视觉自动打标签（受开关控制，异步触发不阻塞入库）
+            Logger.Info($"[AutoTag] AutoTagAfterScan={ConfigManager.AIVisionConfig.AutoTagAfterScan} toInsert={toInsert.Count}");
+            if (ConfigManager.AIVisionConfig.AutoTagAfterScan && toInsert.Count > 0) {
+                var videos = toInsert.ToList();
+                Task.Run(async () => {
+                    try {
+                        Logger.Info("[AutoTag] start RunAsync");
+                        await VisonTagManager.Instance.RunAsync(videos);
+                        Logger.Info("[AutoTag] RunAsync done");
+                    } catch (Exception ex) {
+                        Logger.Error($"AI vision auto-tag failed: {ex}");
+                    }
+                });
+            }
 
             // 处理演员
             existActors = actorMapper.SelectList();

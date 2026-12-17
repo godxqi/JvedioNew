@@ -38,6 +38,7 @@ namespace Jvedio
         public static Jvedio.Core.Config.JavaServerConfig JavaServerConfig { get; set; }
         public static Jvedio.Core.Config.Data.VideoConfig VideoConfig { get; set; }
         public static Jvedio.Core.Config.Data.FilterConfig FilterConfig { get; set; }
+        public static AIVisionConfig AIVisionConfig { get; set; }
 
         private static void CreateInstance()
         {
@@ -62,6 +63,7 @@ namespace Jvedio
 
             VideoConfig = Jvedio.Core.Config.Data.VideoConfig.CreateInstance();
             FilterConfig = Jvedio.Core.Config.Data.FilterConfig.CreateInstance();
+            AIVisionConfig = AIVisionConfig.CreateInstance();
         }
 
         public static void SaveAll()
@@ -86,6 +88,7 @@ namespace Jvedio
             JavaServerConfig.Save();
             VideoConfig.Save();
             FilterConfig.Save();
+            AIVisionConfig.Save();
         }
 
         public static void Restore()

@@ -346,3 +346,6 @@ ASALocalRun/
 
 # Local History for Visual Studio
 .localhistory/
+
+# Claude 备份文件
+*.backup.claude

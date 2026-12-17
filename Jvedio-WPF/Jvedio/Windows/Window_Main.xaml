@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:cmd="clr-namespace:Jvedio.Core.Command"
     xmlns:config="clr-namespace:Jvedio;assembly=Jvedio"
+    xmlns:aiv="clr-namespace:Jvedio.Core.AIVision;assembly=Jvedio"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="clr-namespace:Jvedio"
     xmlns:localControl="clr-namespace:Jvedio.Core.UserControls"
@@ -978,6 +979,38 @@
                                 </Path.Style>
                             </Path>
                         </Viewbox>
+                    </Grid>
+                    <Grid
+                        Height="30"
+                        Margin="2,0"
+                        MouseLeftButtonUp="ShowAIProgress"
+                        ToolTip="{Binding Text, Source={x:Static aiv:AITagProgress.Current}}">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="Cursor" Value="Hand" />
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Active, Source={x:Static aiv:AITagProgress.Current}}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Window.StatusBar.Hover.Background}" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0">
+                            <Viewbox Width="15" Height="15" Margin="0,0,4,0">
+                                <Path Data="M512 64l128 320 320 128-320 128-128 320-128-320-320-128 320-128z" Fill="{DynamicResource Common.HighLight.Deep.Background}" />
+                            </Viewbox>
+                            <TextBlock
+                                MaxWidth="220"
+                                VerticalAlignment="Center"
+                                FontSize="11"
+                                Text="{Binding Text, Source={x:Static aiv:AITagProgress.Current}}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                     </Grid>
                     <Grid>
                         <super:PathMsg

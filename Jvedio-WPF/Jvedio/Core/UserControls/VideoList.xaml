@@ -105,6 +105,7 @@
                     Visibility="Collapsed" />
                 <MenuItem Click="RenameFile" Header="{DynamicResource Menu_RenameFile}" />
                 <MenuItem Click="ReMoveZero" Header="{DynamicResource Menu_RemoveZero}" />
+                <MenuItem Click="AiVisionTag" Header="AI 识别类别" />
 
             </MenuItem>
 

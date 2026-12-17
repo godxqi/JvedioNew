@@ -1,4 +1,5 @@
 ﻿using Jvedio.AvalonEdit;
+using Jvedio.Core.AIVision;
 using Jvedio.Core.Enums;
 using Jvedio.Core.Global;
 using Jvedio.Core.Media;
@@ -273,7 +274,28 @@ namespace Jvedio
             VideoList.onDeleteID += (list) => DeleteID(list, false);
             Window_EditActor.onActorInfoChanged += onActorInfoChanged;
             Window_Edit.onRefreshData += (id) => vieModel.Statistic();
+            VisonTagManager.Instance.OnCompleted -= OnAIVisionCompleted;
+            VisonTagManager.Instance.OnCompleted += OnAIVisionCompleted;
             TabItemManager.OnFocusItem += OnFocusItem;
+        }
+
+        private void OnAIVisionCompleted(List<long> dataIDs)
+        {
+            if (dataIDs == null || dataIDs.Count == 0)
+                return;
+            Application.Current?.Dispatcher?.Invoke(() => {
+                List<VideoList> videoLists = vieModel.TabItemManager.GetAllVideoList();
+                if (videoLists != null) {
+                    foreach (VideoList videoList in videoLists) {
+                        videoList.Refresh();
+                        videoList.RefreshGenreFilter();
+                    }
+                }
+                vieModel.Statistic();
+                if (GetWindowByName("Window_Details", Application.Current.Windows) is Window_Details detail &&
+                    dataIDs.Contains(detail.DataID))
+                    detail.Refresh();
+            });
         }
 
         private void OnFocusItem(TabItemEx tabItem)
@@ -667,6 +689,8 @@ namespace Jvedio
             if (App.DownloadManager.RunningCount > 0)
                 App.DownloadManager.CancelAll();
 
+            VisonTagManager.Instance.Cancel();
+
         }
 
         private void OpenFeedBack(object sender, RoutedEventArgs e)
@@ -730,6 +754,11 @@ namespace Jvedio
         {
             vieModel.TabItemManager
                 .Add(TabType.GeoTask, LangManager.GetValueByKey("Scan"), TaskType.Scan);
+        }
+
+        private void ShowAIProgress(object sender, MouseButtonEventArgs e)
+        {
+            Jvedio.Windows.AITagProgressWindow.ShowOrActivate();
         }
 
 

@@ -1,4 +1,4 @@
-﻿using Jvedio.Mapper;
+using Jvedio.Mapper;
 using SuperUtils.Framework.ORM.Attributes;
 using SuperUtils.Framework.ORM.Enums;
 using SuperUtils.WPF.VisualTools;
@@ -94,17 +94,38 @@ namespace Jvedio.Entity.CommonSQL
             }
         }
 
-        [TableField(exist: false)]
-        public SolidColorBrush ForegroundBrush { get; set; }
+        private static SolidColorBrush CreateFrozenBrush(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+
+        private static readonly SolidColorBrush DefaultForegroundBrush = CreateFrozenBrush(Colors.White);
+        private static readonly SolidColorBrush DefaultBackgroundBrush =
+            CreateFrozenBrush(Color.FromArgb(0x7A, 0x8B, 0xB0, 0xFF));
 
         [TableField(exist: false)]
-        public SolidColorBrush BackgroundBrush { get; set; }
+        public SolidColorBrush ForegroundBrush { get; set; } = DefaultForegroundBrush;
+
+        [TableField(exist: false)]
+        public SolidColorBrush BackgroundBrush { get; set; } = DefaultBackgroundBrush;
 
         public string ExtraInfo { get; set; }
 
         public string CreateDate { get; set; }
 
         public string UpdateDate { get; set; }
+
+        /// <summary>
+        /// 是否 AI 视觉识别打上的标签。以持久化的 ExtraInfo=="AI" 为准，
+        /// 重启后仍能区分；此类标签只在视频详情页显示，不在视频列表卡片上显示。
+        /// </summary>
+        [TableField(exist: false)]
+        public bool IsAiTag {
+            get { return ExtraInfo == "AI"; }
+            set { if (value) ExtraInfo = "AI"; }
+        }
 
         public override bool Equals(object obj)
         {
@@ -152,6 +173,13 @@ namespace Jvedio.Entity.CommonSQL
                     // 无该标记
                     item.Count = 0;
                     result.Add(item);
+                }
+            }
+            // 加入不在默认列表的标签（例如 AI 自动打的标签）
+            if (TagStamp.TagStamps != null) {
+                foreach (TagStamp db in tagStamps) {
+                    if (!TagStamp.TagStamps.Any(d => d.TagID == db.TagID))
+                        result.Add(db);
                 }
             }
             return result;

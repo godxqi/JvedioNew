@@ -488,6 +488,7 @@ namespace Jvedio
                 VideoParser.InitSearchPattern();
                 SavePath();
                 SaveSettings();
+                ConfigManager.AIVisionConfig.Save();
 
                 SuperControls.Style.MessageNotify.Success(SuperControls.Style.LangManager.GetValueByKey("Message_Success"));
             }
@@ -905,6 +906,7 @@ namespace Jvedio
             ConfigManager.ScanConfig.Save();
             ConfigManager.FFmpegConfig.Save();
             ConfigManager.RenameConfig.Save();
+            ConfigManager.AIVisionConfig.Save();
         }
 
         private void SaveSettings()
@@ -1382,6 +1384,35 @@ namespace Jvedio
         {
             ImageCache.Clear();
             MessageNotify.Success(LangManager.GetValueByKey("Message_Success"));
+        }
+
+        private async void ImportJavBusGenres_Click(object sender, RoutedEventArgs e)
+        {
+            try {
+                int count = await Jvedio.Core.AIVision.JavBusTagSource.SeedAllAsync();
+                MessageNotify.Success($"已导入 {count} 个 JAVBus 类别标签");
+            } catch (Exception ex) {
+                MessageNotify.Error(ex.Message);
+            }
+        }
+
+        private async void MigrateJvedio54Genres_Click(object sender, RoutedEventArgs e)
+        {
+            try {
+                using (var dialog = new System.Windows.Forms.OpenFileDialog {
+                    Title = "选择 Jvedio 5.4 数据库",
+                    Filter = "SQLite 数据库|*.sqlite|所有文件|*.*",
+                }) {
+                    if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+                        return;
+                    string db = dialog.FileName;
+                    int count = await Task.Run(() =>
+                        Jvedio.Core.AIVision.JavBusTagSource.MigrateGenresFrom(db));
+                    MessageNotify.Success($"已迁移 {count} 个视频的类别");
+                }
+            } catch (Exception ex) {
+                MessageNotify.Error(ex.Message);
+            }
         }
     }
 }
